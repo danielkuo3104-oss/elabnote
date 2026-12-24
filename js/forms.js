@@ -70,15 +70,15 @@ export function saveDefaults(form, id) {
 
 // ---- 畫面 ----
 const hint = f => f.hint && html`<p class="hint ${f.hint_type === 'warning' ? 'warn' : ''}">${f.hint}</p>`;
-const unitOf = f => f.unit && html`<span class="unit">${f.unit}</span>`;
+const withUnit = f => html`${nameOf(f)}${f.unit && html` <small>(${f.unit})</small>`}`;
 
 export function field(form, id, f, ro) {
   const v = valueOf(form, id, f), at = html`data-form="${form}" data-id="${id}" data-key="${f.key}"`, fid = `f-${form}-${f.key}`, label = nameOf(f), dis = ro ? 'disabled' : '';
-  if (f.type === 'page') return html`<h2 class="fpage" id="p-${f.key}">${label}</h2>`;
+  if (f.type === 'page') return html`<h2 class="ptitle">${label}</h2>`;
   if (f.type === 'section') return html`<h3 class="fsec">${label}</h3>`;
-  if (f.type === 'checkbox') return html`<div class="fcheck"><button type="button" class="check ${v ? 'on' : ''}" id="${fid}" role="checkbox" aria-checked="${v ? 'true' : 'false'}" data-a="toggle" ${at} ${dis}><i></i><span>${label}</span></button>${hint(f)}</div>`;
-  if (f.type === 'formula') return html`<div class="field row"><label>${label}</label><output data-formula="${f.key}" ${at}>${formulaOf(form, id, f) || '—'}</output>${unitOf(f)}${hint(f)}</div>`;
-  if (f.type === 'number') return html`<div class="field row"><label for="${fid}">${label}</label><input id="${fid}" type="text" inputmode="decimal" autocomplete="off" value="${v}" placeholder="${f.placeholder || ''}" data-num data-i="field" ${at} ${dis}>${f.unit === 'mm' && html`<button type="button" class="pm" data-a="neg" data-for="${fid}" aria-label="${t('正負號', 'Sign')}" ${dis}>±</button>`}${unitOf(f)}${hint(f)}</div>`;
+  if (f.type === 'checkbox') return html`<div class="fcheck"><button type="button" class="opt1 sq ${v ? 'on' : ''}" id="${fid}" role="checkbox" aria-checked="${v ? 'true' : 'false'}" data-a="toggle" ${at} ${dis}><i></i><span>${label}</span></button>${hint(f)}</div>`;
+  if (f.type === 'formula') return html`<div class="field"><div class="flabel">${withUnit(f)}</div><output data-formula="${f.key}" ${at}>${formulaOf(form, id, f) || '—'}</output>${hint(f)}</div>`;
+  if (f.type === 'number') return html`<div class="field"><label for="${fid}">${withUnit(f)}</label><div class="num"><input id="${fid}" type="text" inputmode="decimal" autocomplete="off" value="${v}" placeholder="${f.placeholder || ''}" data-num data-i="field" ${at} ${dis}>${f.unit === 'mm' && html`<button type="button" class="pm" data-a="neg" data-for="${fid}" aria-label="${t('正負號', 'Sign')}" ${dis}>±</button>`}</div>${hint(f)}</div>`;
   if (f.type === 'text') return html`<div class="field"><label for="${fid}">${label}</label><input id="${fid}" value="${v}" placeholder="${f.placeholder || ''}" data-i="field" ${at} ${dis}>${hint(f)}</div>`;
   if (f.type === 'date') return html`<div class="field"><label for="${fid}">${label}</label><input id="${fid}" type="date" value="${v || ''}" data-i="field" ${at} ${dis}>${hint(f)}</div>`;
   if (f.type === 'note') return html`<div class="field"><label for="${fid}">${label}</label><textarea id="${fid}" rows="3" placeholder="${f.placeholder || ''}" data-i="field" ${at} ${dis}>${v}</textarea>${hint(f)}</div>`;
@@ -88,9 +88,9 @@ export function field(form, id, f, ro) {
   const opts = (f.options || []).filter(o => (!o.hidden || cur.includes(o.label)) && !(o.group && off.has(o.group) && !cur.includes(o.label)));
   const extra = cur.filter(c => !opts.some(o => o.label === c));
   const more = opts.some(o => o.has_input && cur.includes(o.label));
-  return html`<div class="field"><div class="flabel">${label}${multi && html` <small>${t('可複選', 'multiple')}</small>`}</div><div class="chips" role="${multi ? 'group' : 'radiogroup'}" aria-label="${label}">
-    ${[...opts, ...extra.map(label => ({ label }))].map((o, i) => html`<button type="button" id="${fid}-${i}" class="chip ${cur.includes(o.label) ? 'on' : ''}" role="${multi ? 'checkbox' : 'radio'}" aria-checked="${cur.includes(o.label) ? 'true' : 'false'}" data-a="pick" data-v="${o.label}" ${multi && 'data-multi'} ${at} ${dis}>${nameOf(o)}</button>`)}
-    ${!ro && html`<button type="button" class="chip add" data-a="customOption" ${multi && 'data-multi'} ${at}>＋ ${t('其他', 'Other')}</button>`}</div>
+  return html`<div class="field"><div class="flabel">${label}${multi && html` <small>${t('可複選', 'multiple')}</small>`}</div><div role="${multi ? 'group' : 'radiogroup'}" aria-label="${label}">
+    ${[...opts, ...extra.map(label => ({ label }))].map((o, i) => html`<button type="button" id="${fid}-${i}" class="opt1 ${multi ? 'sq' : ''} ${cur.includes(o.label) ? 'on' : ''}" role="${multi ? 'checkbox' : 'radio'}" aria-checked="${cur.includes(o.label) ? 'true' : 'false'}" data-a="pick" data-v="${o.label}" ${multi && 'data-multi'} ${at} ${dis}><i></i><span>${nameOf(o)}</span></button>`)}
+    ${!ro && html`<button type="button" class="opt1 add" data-a="customOption" ${multi && 'data-multi'} ${at}>＋ ${t('其他', 'Other')}</button>`}</div>
     ${more && html`<textarea rows="2" id="${fid}-input" placeholder="${t('補充說明', 'Details')}" data-i="field" data-form="${form}" data-id="${id}" data-key="${f.key}__input" ${dis}>${row[f.key + '__input'] || ''}</textarea>`}${hint(f)}</div>`;
 }
 
@@ -107,7 +107,7 @@ function stages(form, id, f, v, at, dis) {
   const list = v ? parseStages(v) : [];
   return html`<div class="field"><div class="flabel">${only ? t('刺激區間', 'Stimulation periods') : nameOf(f)}</div>
     ${only && html`<p class="hint">${t('本次不蒐集腦訊號，只填刺激的時間就好。', 'No signal recording: enter stimulation periods only.')}</p>`}
-    ${list.map((s, i) => html`<div class="stage"><input id="st-${i}-n" aria-label="${t('區段名稱', 'Stage')}" value="${s.name}" data-i="stage" data-n="${i}" data-p="name" ${at} ${dis}><input id="st-${i}-t" aria-label="${t('分鐘', 'Minutes')}" inputmode="decimal" value="${s.time}" data-i="stage" data-n="${i}" data-p="time" ${at} ${dis}><span class="unit">min</span><button type="button" class="icon" data-a="stageDel" data-n="${i}" aria-label="${t('刪除這段', 'Remove')}" ${at} ${dis}>✕</button></div>`)}
+    ${list.map((s, i) => html`<div class="stage"><input id="st-${i}-n" aria-label="${t('區段名稱', 'Stage')}" value="${s.name}" data-i="stage" data-n="${i}" data-p="name" ${at} ${dis}><input id="st-${i}-t" aria-label="${t('分鐘', 'Minutes')}" inputmode="decimal" value="${s.time}" data-i="stage" data-n="${i}" data-p="time" ${at} ${dis}><span class="unit">min</span><button type="button" class="icon del" data-a="stageDel" data-n="${i}" aria-label="${t('刪除這段', 'Remove')}" ${at} ${dis}>✕</button></div>`)}
     ${dis ? '' : html`<div class="chips">${(only ? ['Stimulate'] : ['Base line', 'PTZ', 'Stimulate', 'After']).map(n => html`<button type="button" class="chip add" data-a="stageAdd" data-v="${n}" ${at}>＋ ${n}</button>`)}<button type="button" class="chip add" data-a="stageAdd" data-v="" ${at}>＋ ${t('其他', 'Other')}</button>
     ${list.length > 0 && html`<button type="button" class="chip add" data-a="stageRepeat" ${at}>${t('重複最後兩段', 'Repeat last two')}</button>`}</div>`}
     <div data-bar>${stageBar(list)}</div>${hint(f)}</div>`;
