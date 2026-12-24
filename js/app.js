@@ -27,20 +27,21 @@ function view() {
 }
 function render() {
   if (!ready || composing) return;
-  const main = $('#main'), act = document.activeElement, id = act?.id, sel = act && 'selectionStart' in act ? [act.selectionStart, act.selectionEnd] : null, same = lastHash === location.hash, y = main.scrollTop;
+  const main = $('#main'), act = document.activeElement, id = act?.id, sel = act && 'selectionStart' in act ? [act.selectionStart, act.selectionEnd] : null, key = location.hash + '|' + UI.page, same = lastHash === key, y = scroller().scrollTop;
   const open = same ? [...main.querySelectorAll('details')].map(d => d.open) : null;
   main.innerHTML = view().toString();
   if (open) main.querySelectorAll('details').forEach((d, i) => { if (open[i] !== undefined) d.open = d.open || open[i]; });
-  main.scrollTop = same ? y : 0; lastHash = location.hash;
+  scroller().scrollTop = same ? y : 0; lastHash = key;
   if (id && same) { const n = document.getElementById(id); if (n) { n.focus({ preventScroll: true }); try { if (sel && sel[0] !== null) n.setSelectionRange(...sel); } catch { /* 日期欄沒有游標 */ } } }
   chrome();
 }
+const scroller = () => $('#main .fcontent') || $('#main');
 function chrome() {
-  const inApp = S.user && S.snap.config;
-  $('#top').hidden = !inApp;
+  const inApp = S.user && S.snap.config, page = route()[0];
+  $('#top').hidden = !inApp || ['exp', 'form', 'list', 'late', 'new', 'edit'].includes(page);
   if (!inApp) { $('#timers').innerHTML = ''; return; }
-  $('#sync').innerHTML = V.syncPill(); $('#timers').innerHTML = V.timers().join(''); $('#me').textContent = S.user.name;
-  const sv = $('#saved'); if (sv) sv.textContent = S.queue.length ? t('已存在這台裝置，等待上傳', 'Saved on this device') : t('已自動儲存', 'Saved');
+  $('#top').innerHTML = V.header(page); $('#timers').innerHTML = V.timers().join('');
+  const sv = $('#saved'); if (sv) sv.textContent = S.failed.length + S.conflicts.length ? t('有項目要處理，請回首頁點右上角', 'Needs review: see the home page') : S.queue.length ? t('已存在這台裝置，等待上傳', 'Saved on this device') : t('已自動儲存', 'Saved');
 }
 let raf;
 const later = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(render); };
@@ -55,7 +56,7 @@ let pendingDraw = false;
 document.addEventListener('focusout', () => setTimeout(() => { if (pendingDraw && !typing()) { pendingDraw = false; render(); } }, 120));
 document.addEventListener('compositionstart', () => { composing = true; });
 document.addEventListener('compositionend', () => { composing = false; });
-window.addEventListener('hashchange', () => { if (UI.dirty && route()[0] !== 'edit') UI.dirty = false; if (route()[0] !== 'edit') { UI.editing = null; UI.open = null; } UI.onlyMissing = false; closeDialog(null); render(); });
+window.addEventListener('hashchange', () => { if (UI.dirty && route()[0] !== 'edit') UI.dirty = false; if (route()[0] !== 'edit') { UI.editing = null; UI.open = null; } UI.onlyMissing = false; UI.page = 0; UI.fab = false; closeDialog(null); render(); });
 
 // ---- 對話框、提示 ----
 let resolver = null;
@@ -108,6 +109,9 @@ async function endSurgery(id) {
   if (!v) return;
   if (await move(id, v)) { D.setValue(D.realId(id), 'surgery', { after_state: v }); go('#/exp/' + D.realId(id)); }
 }
+const newOn = date => { UI.neu = { ...blankNew(), date }; go('#/new'); };
+/** 直接打開目前階段的表單；要先按「開始」的階段就到詳細頁 */
+const openAt = id => { const s = W.nextSteps(S.snap.exps[id])[0]; go(s?.form && !s.to ? `#/form/${s.form}/${id}` : '#/exp/' + id); };
 function blankNew(from) {
   const src = from || W.exps().filter(e => e.user === S.user.name).sort((a, b) => b.date.localeCompare(a.date))[0], outs = S.snap.config.outlines.filter(o => !o.hidden);
   const n = { date: today(), outline: from?.outline || src?.outline || outs[0]?.label || '', purpose: from?.purpose || '', user: S.user.name, note: '', no_us: false, us: {} };
@@ -136,6 +140,26 @@ const act = {
   dlg: el => closeDialog(el.dataset.v || null),
   quickTime: el => { $('#dlg [name=at]').value = new Date(Date.now() + 8 * 36e5 - el.dataset.v * 6e4).toISOString().slice(0, 19); },
   goBack: () => (history.length > 1 ? history.back() : go('#/settings')),
+  refresh: el => busy(el, async () => { el.classList.add('spinning'); D.flush(); U.run(); await D.sync(true); toast(t('已更新', 'Updated')); }),
+  fab: () => { UI.fab = !UI.fab; render(); },
+  stats: () => { UI.stats = !UI.stats; render(); },
+  find: el => { UI.search = el.dataset.v; UI.db = 40; render(); document.getElementById('q').scrollIntoView({ block: 'start' }); },
+  toPage: el => { UI.page = +el.dataset.n; render(); },
+  // 首頁四個按鈕
+  async goToday() {
+    const l = W.exps().filter(e => W.isOpen(e) && e.date === today()); if (!l.length) return newOn(today());
+    const id = l.length === 1 ? l[0].id : await pickExp(t('選擇今日實驗', 'Choose an experiment'), l, [['new', `＋ ${t('再開一個今日實驗', 'Start another')}`, 'blue']]);
+    if (id === 'new') newOn(today()); else if (id) openAt(id);
+  },
+  async goTomorrow() {
+    const l = W.exps().filter(e => W.isOpen(e) && e.date === today(1)); if (!l.length) return newOn(today(1));
+    const id = l.length === 1 ? l[0].id : await pickExp(t('選擇明日實驗', 'Choose an experiment'), l); if (id) go(`#/form/${W.prepForm(S.snap.exps[id])}/${id}`);
+  },
+  reserve: () => newOn(today(1)),
+  async makeup() {
+    const v = await pickExp(t('選擇補登實驗', 'Choose an experiment to catch up'), W.exps().filter(e => W.isLate(e)), [['new', `＋ ${t('新增過去的實驗', 'Add a past experiment')}`, 'amber']]);
+    if (v === 'new') newOn(today(-1)); else if (v) go('#/late/' + v);
+  },
   authMode: () => { reg = !reg; render(); },
   lang: () => { setLang(prefs.lang === 'EN' ? 'ZH' : 'EN'); shell(); render(); },
   reload: () => { fatal = ''; first(); },
@@ -204,12 +228,11 @@ const act = {
   stageAdd: el => { putStages(el, [...stagesOf(el), { name: el.dataset.v, time: '', stim: el.dataset.v === 'Stimulate' }]); render(); },
   stageRepeat: el => { const l = stagesOf(el); putStages(el, [...l, ...l.slice(-2).map(s => ({ ...s }))]); render(); },
   stageDel: el => { const l = stagesOf(el); l.splice(+el.dataset.n, 1); putStages(el, l); render(); },
-  jump: el => document.getElementById(el.dataset.to)?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
   onlyMissing: () => { UI.onlyMissing = !UI.onlyMissing; render(); },
   async formDone(el) {
     const { form, id } = el.dataset, chk = id.startsWith('CHK-'), e = S.snap.exps[id], def = F.formDef(form), p = F.progress(form, id);
     if (def.kind === 'check' && p.missing.length && (!chk || S.snap.checks[id])) {
-      const ok = await dialog({ title: t(`還有 ${p.missing.length} 項沒勾`, `${p.missing.length} items unchecked`), body: html`<ul class="miss">${p.missing.slice(0, 40).map(f => html`<li>${f.label}</li>`)}</ul>`, ok: t('仍然完成', 'Finish anyway'), cancel: t('回去檢查', 'Go back') }); if (!ok) return;
+      const ok = await dialog({ title: t(`還有 ${p.missing.length} 項沒勾`, `${p.missing.length} items unchecked`), body: html`<ul class="miss">${p.missing.slice(0, 40).map(f => html`<li>${f.label}</li>`)}</ul>`, ok: t('仍然完成', 'Finish anyway'), cancel: t('回去檢查', 'Go back') }); if (!ok) { UI.onlyMissing = true; UI.page = Math.max(0, V.pagesOf(form, id).findIndex(x => x.fs.some(f => p.missing.includes(f)))); return render(); }
     }
     if (chk) { if (S.snap.checks[id]) { D.push({ type: 'check', id, form, set: { done_at: now() } }); toast(t('清單已完成', 'Checklist done')); } return go('#/check'); }
     F.saveDefaults(form, id);
@@ -277,8 +300,8 @@ const act = {
 };
 const dirty = () => { UI.dirty = true; render(); };
 function swap(l, i, d) { const j = i + d; if (j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; if (l === UI.edit.fields && UI.open === i) UI.open = j; dirty(); }
-async function pickExp(title, list) {
-  return dialog({ title, body: '', choices: list.sort((a, b) => b.date.localeCompare(a.date)).slice(0, 60).map(e => [e.id, `${e.date.slice(5)}  ${V.title(e)}・${e.user}・${W.st(e.status)}`]) });
+async function pickExp(title, list, first = []) {
+  return dialog({ title, body: '', choices: [...first, ...list.sort((a, b) => b.date.localeCompare(a.date)).slice(0, 60).map(e => [e.id, `${e.date.slice(5)}  ${V.title(e)}・${e.user}・${W.st(e.status)}`])] });
 }
 async function extendFrom(id) {
   const from = await pickExp(t('接續哪一次的大鼠？', 'Which earlier experiment?'), W.exps().filter(e => e.id !== id && e.status !== '已取消')); if (!from) return;
@@ -335,7 +358,7 @@ function saveNote(id) {
 }
 const addFiles = async (id, f) => { const e = await U.addFiles(id, f); if (e.length) toast(t(`沒有上傳空白檔案：${e.join('、')}`, `Skipped empty files: ${e.join(', ')}`), [], 9000); };
 const change = {
-  neu: el => { act.neu({ dataset: { k: el.dataset.k, v: el.value } }); },
+  neu: el => { if (el.value === '__other') { el.value = UI.neu.outline; return act.neuOther(el); } act.neu({ dataset: { k: el.dataset.k, v: el.value } }); },
   async expSet(el) { const { id, k } = el.dataset; let v = el.value; if (v === '__other') { v = await ask(k === 'outline' ? t('新的大綱', 'New outline') : t('新的目的', 'New purpose'), t('名稱（會加進選項）', 'Name')); if (!v) return render(); } if (k === 'died_at') v = fixTime(v); if (k === 'date' && !v) return render(); D.setExp(id, { [k]: v }); },
   pickFiles: el => { const f = [...el.files]; el.value = ''; if (f.length) addFiles(el.dataset.id, f); },
   efType: el => { const f = UI.edit.fields[el.dataset.n]; f.type = el.value; if (['radio', 'multi'].includes(f.type)) f.options ||= []; dirty(); },
@@ -373,7 +396,7 @@ setInterval(() => {
 function beep() { try { navigator.vibrate?.([300, 150, 300]); const a = new AudioContext(), o = a.createOscillator(), g = a.createGain(); o.connect(g).connect(a.destination); g.gain.value = .15; o.frequency.value = 880; o.start(); o.stop(a.currentTime + .5); } catch { /* 沒有聲音也沒關係，畫面會變色 */ } }
 
 // ---- 啟動 ----
-function shell() { $('#brand').textContent = t('實驗日誌', 'E-labnote'); $('#dbLink').textContent = t('查資料', 'Records'); $('#ckLink').textContent = t('清單', 'Lists'); document.title = t('智慧實驗日誌 E-labnote', 'E-labnote'); }
+function shell() { document.title = t('智慧實驗日誌 E-labnote', 'E-labnote'); }
 async function first() { render(); try { await D.sync(!S.snap.config); } catch (e) { fatal = e.message; render(); } }
 (async () => {
   setLang(prefs.lang); shell();
